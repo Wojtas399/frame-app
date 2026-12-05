@@ -105,8 +105,10 @@ const events = [
   event('RACE_C', 12, 'Ride', 'Club TT', { moving_time: 1500, icu_training_load: 40 }),
   workout(13, 'Run', 'Long run', 100, 95, { distance: 20000 }),
   event('SICK', -3, null, 'Cold'),
+  event('RACE_B', -4, 'Run', 'Park run 5K', { moving_time: 1260, distance: 5000, icu_training_load: 35 }),
 ];
-// Activities pair with their workout through paired_event_id, and the sweet spot ride through the event's paired_activity_id.
+// Activities pair with their workout or race through paired_event_id, and the sweet spot ride through the event's
+// paired_activity_id.
 const sweetSpot = events[1];
 const activities = [
   activity('i1001', -12, '07:30', 'Ride', 'Endurance ride', 120, 62.4, 95, { average_heartrate: 132, icu_intensity: 68 }),
@@ -128,6 +130,7 @@ const activities = [
     description: 'Felt good. <script>window.__pwned = 1</script>',
   }),
   activity('i1012', 0, '18:00', 'WeightTraining', 'Core', 20, 0, 12),
+  activity('i1013', -4, '09:00', 'Run', 'Parkrun', 21, 5.0, 38, { average_heartrate: 171, icu_intensity: 102, paired_event_id: events.at(-1).id }),
 ];
 sweetSpot.paired_activity_id = 'i1004';
 // Fitness climbs from 48 while fatigue swings, so the week ends land in different form zones.

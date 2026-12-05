@@ -121,8 +121,8 @@ With the `intervals` param, a **Training** pill in the top-left corner opens a p
 [Intervals.icu](https://intervals.icu) calendar. It shows last week, this week and the next two, Monday first:
 
 - Completed activities are filled cards and planned workouts dashed ones, each with its sport's icon and colour, the
-  duration, the distance and the training load. An activity that completed a planned workout has a green check, and a
-  planned workout that was missed is faded. Notes are yellow and races have a flag.
+  duration, the distance and the training load. An activity that completed a planned workout or race has a green check, and
+  a planned workout that was missed is faded. Notes are yellow and races have a flag.
 - The column on the right totals each week's duration, distance and load, done and planned, and shows Fitness,
   Fatigue and Form at the end of the week.
 - The top right shows today's Fitness, Fatigue and Form, with Form's zone (Transition, Fresh, Grey zone, Optimal or

@@ -131,25 +131,27 @@ const byStart = (a, b) => (a.start_date_local < b.start_date_local ? -1 : a.star
 
 // Training: { days: Map<'YYYY-MM-DD', { activities: Item[], planned: Item[] }>, fitness: Map<'YYYY-MM-DD', { ctl, atl }> }
 // Item: { kind: 'activity'|'workout'|'note'|'race', id, day, time ('HH:MM'), sport, name, seconds, meters, load, hr, intensity,
-//   description (plain text), source ('STRAVA' for a Strava stub), priority: 'A'|'B'|'C' for a race, plan: the paired workout Item for an activity, or null }
-// A workout that an activity completed shows only as that activity's plan. Throws when `data` is malformed.
+//   description (plain text), source ('STRAVA' for a Strava stub), priority: 'A'|'B'|'C' for a race,
+//   plan: the paired workout or race Item for an activity, or null }
+// A workout or race that an activity completed shows only as that activity's plan. Throws when `data` is malformed.
 export function parseTraining(data) {
   for (const [list, shape] of Object.entries(SHAPES)) {
     const ok = Array.isArray(data?.[list]) && data[list].every((r) => Object.entries(shape).every(([k, test]) => test(r?.[k])));
     if (!ok) throw new Error(`Intervals.icu ${list} are malformed`);
   }
-  const workouts = data.events.filter((e) => e.category === 'WORKOUT');
-  const planOf = (a) => workouts.find((e) => e.id === a.paired_event_id || (e.paired_activity_id != null && String(e.paired_activity_id) === String(a.id)));
+  const eventItem = (e) => ({ ...item(e), ...EVENT_KINDS[e.category], plan: null });
+  const plans = data.events.filter((e) => ['workout', 'race'].includes(EVENT_KINDS[e.category]?.kind));
+  const planOf = (a) => plans.find((e) => e.id === a.paired_event_id || (e.paired_activity_id != null && String(e.paired_activity_id) === String(a.id)));
   const done = new Set();
   const days = new Map();
   const dayOf = (key) => days.get(key) ?? days.set(key, { activities: [], planned: [] }).get(key);
   for (const a of [...data.activities].sort(byStart)) {
     const plan = planOf(a);
     if (plan) done.add(plan);
-    dayOf(a.start_date_local.slice(0, 10)).activities.push({ ...item(a), kind: 'activity', plan: plan ? { ...item(plan), kind: 'workout', plan: null } : null });
+    dayOf(a.start_date_local.slice(0, 10)).activities.push({ ...item(a), kind: 'activity', plan: plan ? eventItem(plan) : null });
   }
   for (const e of [...data.events].sort(byStart)) {
-    if (EVENT_KINDS[e.category] && !done.has(e)) dayOf(e.start_date_local.slice(0, 10)).planned.push({ ...item(e), ...EVENT_KINDS[e.category], plan: null });
+    if (EVENT_KINDS[e.category] && !done.has(e)) dayOf(e.start_date_local.slice(0, 10)).planned.push(eventItem(e));
   }
   const fitness = new Map(data.wellness.filter((w) => isNum(w.ctl) && isNum(w.atl)).map((w) => [w.id, { ctl: w.ctl, atl: w.atl }]));
   return { days, fitness };
