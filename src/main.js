@@ -1,7 +1,19 @@
 import './style.css';
-import { config, accounts, t, saveLocation } from './config.js';
+import { config, accounts, intervals, t, saveLocation } from './config.js';
 import { fetchWeather, describe, searchPlaces } from './weather.js';
-import { icon } from './icons.js';
+import { icon, lineIcon } from './icons.js';
+import {
+  NO_ITEMS,
+  NO_TRAINING,
+  SPORT_COLORS,
+  duration,
+  fetchTrainingData,
+  fitnessOn,
+  parseTraining,
+  sportOf,
+  trainingWeeks,
+  weekSummary,
+} from './training.js';
 import {
   ALL,
   addDays,
@@ -29,6 +41,7 @@ const CACHE_KEY = 'weather-v1';
 const CALENDAR_EVERY_MS = 10 * 60 * 1000;
 const FEEDS_KEY = 'calendar-v1';
 const PREFS_KEY = 'calendar-view-v1';
+const TRAINING_KEY = 'training-v1';
 const DETAILS_MS = 60 * 1000;
 const SEARCH_DELAY_MS = 300;
 // After this long without a tap, a calendar moved to other dates comes back to today.
@@ -53,7 +66,7 @@ const longDate = (date, zone = timeZone()) => fmt({ weekday: 'long', day: 'numer
 
 function renderClock() {
   const now = new Date();
-  $('time').textContent = $('cal-time').textContent = $('night-time').textContent = hm(now);
+  $('time').textContent = $('cal-time').textContent = $('tr-time').textContent = $('night-time').textContent = hm(now);
   $('seconds').textContent = fmt({ second: '2-digit' }, now).padStart(2, '0');
   $('date').textContent = longDate(now);
 }
@@ -187,6 +200,12 @@ const SPANS = {
   },
   day: { label: t.day, render: dayHtml, shift: addDays, days: (anchor) => [anchor], title: (anchor) => dayDate(anchor) },
 };
+// The pages the corner pills switch between. A page renders when it is shown, because fitting its cells needs layout.
+const VIEWS = [
+  { id: 'weather', label: t.weather, render() {} },
+  accounts.length && { id: 'calendar', label: t.calendar, render: renderCalendar },
+  intervals && { id: 'training', label: t.training, render: renderTraining },
+].filter(Boolean);
 const feeds = loadFeeds();
 const prefs = loadPrefs();
 // How many spans the calendar is moved from today. Not saved, so a reload shows today.
@@ -204,7 +223,7 @@ function loadFeeds() {
 function loadPrefs() {
   const saved = load(PREFS_KEY);
   return {
-    view: saved?.view === 'calendar' ? 'calendar' : 'weather',
+    view: VIEWS.some((v) => v.id === saved?.view) ? saved.view : 'weather',
     selected: options.some((o) => o.id === saved?.selected) ? saved.selected : ALL,
     span: Object.hasOwn(SPANS, saved?.span) ? saved.span : 'week',
   };
@@ -212,7 +231,9 @@ function loadPrefs() {
 
 function showView() {
   document.body.dataset.view = prefs.view;
-  $('view-toggle').textContent = prefs.view === 'calendar' ? t.weather : t.calendar;
+  $('view-toggle').innerHTML = VIEWS.filter((v) => v.id !== prefs.view)
+    .map((v) => `<button class="view-pill" data-view="${v.id}">${v.label}</button>`)
+    .join('');
 }
 
 const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -268,10 +289,12 @@ async function loadRange(key, win, old) {
 }
 
 function rangeStatus(range) {
-  if (range === home) return homeStatus;
   if (!range.at) return [t.loading, false];
   return range.failed ? [t.rangeFailed, true] : [t.updated(hm(new Date(range.at))), false];
 }
+
+const navHtml = (offset) =>
+  `<button data-step="-1">‹</button><button data-step="0"${offset ? '' : ' class="off"'}>${t.today}</button><button data-step="1">›</button>`;
 
 function renderCalendar() {
   renderedFor = zonedToday();
@@ -284,8 +307,8 @@ function renderCalendar() {
     prefs.selected,
   );
   $('cal-date').textContent = offset ? span.title(anchor) : longDate(new Date());
-  $('cal-nav').innerHTML = `<button data-step="-1">‹</button><button data-step="0"${offset ? '' : ' class="off"'}>${t.today}</button><button data-step="1">›</button>`;
-  setStatus(...rangeStatus(range), 'cal-status');
+  $('cal-nav').innerHTML = navHtml(offset);
+  setStatus(...(range === home ? homeStatus : rangeStatus(range)), 'cal-status');
   $('cal-spans').innerHTML = Object.entries(SPANS)
     .map(([id, s]) => `<button class="cal-span${id === prefs.span ? ' on' : ''}" data-span="${id}">${s.label}</button>`)
     .join('');
@@ -468,6 +491,191 @@ async function refreshCalendar() {
   renderCalendar();
 }
 
+// Training page: 4 weeks of Intervals.icu workouts, notes and races, Monday first, each week ending in its totals.
+// `trainingHome` is the last good fetch of the weeks around today, also cached. Other weeks are fetched when shown
+// and kept in `trainingRanges` by their first day.
+let trainingHome = loadTraining();
+let trainingHomeStatus = ['', false];
+const trainingRanges = new Map();
+// How many weeks the page is moved from today. Not saved, so a reload shows today.
+let trainingOffset = 0;
+let trainingRenderedFor;
+// The items rendered in the grid and in the day dialog. A card's `data-item` is its index in one of them.
+let trainingShown = [];
+let trainingDay = [];
+
+function loadTraining() {
+  const saved = load(TRAINING_KEY);
+  if (saved?.url !== intervals || !Number.isFinite(saved.at)) return null;
+  try {
+    return { at: saved.at, model: parseTraining(saved.data) };
+  } catch {
+    return null;
+  }
+}
+
+async function refreshTraining() {
+  const win = windowOf(trainingWeeks(dayKey(new Date(), timeZone()), 0).flat());
+  try {
+    const data = await fetchTrainingData(intervals, win);
+    trainingHome = { at: Date.now(), model: parseTraining(data) };
+    store(TRAINING_KEY, { url: intervals, at: trainingHome.at, data });
+    trainingHomeStatus = [t.updated(hm()), false];
+    setTimeout(refreshTraining, CALENDAR_EVERY_MS);
+  } catch (err) {
+    console.error('Training:', err);
+    trainingHomeStatus = [trainingHome ? `${t.offline} · ${t.showing(hm(new Date(trainingHome.at)))}` : t.waitingTraining, true];
+    setTimeout(refreshTraining, RETRY_MS);
+  }
+  renderTraining();
+}
+
+function trainingRange(win) {
+  const range = trainingRanges.get(win.from) ?? {};
+  if (!range.pending && !(Date.now() - range.at < (range.failed ? RETRY_MS : CALENDAR_EVERY_MS))) loadTrainingRange(win, range);
+  return trainingRanges.get(win.from);
+}
+
+async function loadTrainingRange(win, old) {
+  trainingRanges.set(win.from, { ...old, pending: true });
+  try {
+    trainingRanges.set(win.from, { at: Date.now(), model: parseTraining(await fetchTrainingData(intervals, win)) });
+  } catch (err) {
+    console.error('Training:', err);
+    trainingRanges.set(win.from, { model: old.model, at: Date.now(), failed: true });
+  }
+  renderTraining();
+}
+
+const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+const km = (meters) => `${new Intl.NumberFormat(config.locale, { maximumFractionDigits: meters < 10000 ? 1 : 0 }).format(meters / 1000)} km`;
+const sportName = (type) => t.sports[type] ?? type?.replace(/(?<=[a-z])(?=[A-Z])/g, ' ') ?? '';
+const itemName = (item) => item.name ?? sportName(item.sport);
+// Notes and races look the same whatever their sport.
+const KIND_LOOKS = { note: { icon: 'note', color: '#e5c07b' }, race: { icon: 'race', color: '#ff7a90' } };
+const lookOf = (item) => KIND_LOOKS[item.kind] ?? { icon: sportOf(item.sport), color: SPORT_COLORS[sportOf(item.sport)] };
+const isMissed = (item, today) => item.kind === 'workout' && item.day < today;
+
+function fitnessHtml({ fitness }, today) {
+  const f = fitnessOn(fitness, today);
+  if (!f) return '';
+  return `<div class="tr-fit" style="--c: var(--fitness)">${t.fitness}<b>${f.ctl}</b></div>
+    <div class="tr-fit" style="--c: var(--fatigue)">${t.fatigue}<b>${f.atl}</b></div>
+    <div class="tr-fit" style="--c: ${f.zone.color}">${t.form}<b>${signed(f.form)}</b><span class="tr-zone">${t.formZones[f.zone.id]}</span></div>`;
+}
+
+function cardHtml(item, index, today) {
+  const { icon, color } = lookOf(item);
+  const stats = [item.seconds && duration(item.seconds), item.meters && km(item.meters)].filter(Boolean).join(' · ');
+  const load = item.load ? `<span class="tr-load">${Math.round(item.load)}</span>` : '';
+  return `<div class="tr-card ${item.kind}${isMissed(item, today) ? ' missed' : ''}" data-item="${index}" style="--c: ${color}; --tint: ${color}2e">
+    <div class="tr-card-name">${lineIcon(icon)}<span>${escapeHtml(itemName(item))}</span>${item.plan ? lineIcon('done') : ''}</div>
+    ${stats || load ? `<div class="tr-card-stats"><span>${stats}</span>${load}</div>` : ''}
+  </div>`;
+}
+
+// A week's totals, done and planned, by row.
+const TOTALS = [
+  [t.duration, ({ seconds }) => duration(seconds)],
+  [t.distance, ({ meters }) => (meters ? km(meters) : '–')],
+  [t.load, ({ load }) => Math.round(load)],
+];
+
+function summaryHtml({ done, planned, fitness }) {
+  const head = planned ? `<tr><th></th><th></th><th>${t.plan}</th></tr>` : '';
+  const rows = TOTALS.map(([label, value]) => `<tr><th>${label}</th><td>${done ? value(done) : ''}</td>${planned ? `<td>${value(planned)}</td>` : ''}</tr>`);
+  const fit = fitness && [
+    [t.fitness, fitness.ctl, 'var(--fitness)'],
+    [t.fatigue, fitness.atl, 'var(--fatigue)'],
+    [t.form, signed(fitness.form), fitness.zone.color],
+  ];
+  return `<div class="tr-week">
+    ${done || planned ? `<table class="tr-totals">${head}${rows.join('')}</table>` : ''}
+    ${fit ? `<dl class="tr-week-fit">${fit.map(([k, v, c]) => `<div><dt>${k}</dt><dd style="color: ${c}">${v}</dd></div>`).join('')}</dl>` : ''}
+  </div>`;
+}
+
+function renderTraining() {
+  trainingRenderedFor = zonedToday();
+  const today = dayKey(new Date(), timeZone());
+  const weeks = trainingWeeks(today, trainingOffset);
+  const range = trainingOffset ? trainingRange(windowOf(weeks.flat())) : null;
+  // Weeks still loading show what the fetch around today has of them.
+  const model = range?.model ?? trainingHome?.model ?? NO_TRAINING;
+  const dayLabel = (key) => (key === weeks[0][0] || key.endsWith('-01') ? utcFmt({ day: 'numeric', month: 'short' }).format(noon(key)) : Number(key.slice(8)));
+  trainingShown = [];
+  $('tr-fitness').innerHTML = fitnessHtml(trainingHome?.model ?? model, today);
+  $('tr-date').textContent = utcFmt({ day: 'numeric', month: 'long' }).formatRange(noon(weeks[0][0]), noon(weeks[3][6]));
+  $('tr-nav').innerHTML = navHtml(trainingOffset);
+  setStatus(...(range ? rangeStatus(range) : trainingHomeStatus), 'tr-status');
+  const grid = $('tr-weeks');
+  grid.innerHTML = [
+    ...weeks[0].map((key) => `<div class="tr-weekday">${weekday(key)}</div>`),
+    `<div class="tr-weekday">${t.week}</div>`,
+    ...weeks.flatMap((week) => [
+      ...week.map((key) => {
+        const { activities, planned } = model.days.get(key) ?? NO_ITEMS;
+        const items = [...activities, ...planned].map((item) => cardHtml(item, trainingShown.push(item) - 1, today));
+        return `<div class="tr-day${key === today ? ' today' : ''}" data-day="${key}">
+          <div class="tr-day-num"><span>${dayLabel(key)}</span></div>
+          <div class="cal-cell-events">${items.join('')}</div>
+        </div>`;
+      }),
+      summaryHtml(weekSummary(model, week, today)),
+    ]),
+  ].join('');
+  fitCells(grid);
+}
+
+// A day with more than its cell fits, as a list of cards.
+function showTrainingDay(key) {
+  const today = dayKey(new Date(), timeZone());
+  trainingDay = trainingShown.filter((item) => item.day === key);
+  const dialog = $('event-details');
+  dialog.innerHTML = `<div class="event-body tr-day-list" style="--c: var(--accent)">
+    <div class="event-head">
+      <div class="event-title">${dayDate(key)}</div>
+      <button class="event-close">${t.close}</button>
+    </div>
+    ${trainingDay.map((item, i) => cardHtml(item, i, today)).join('')}
+  </div>`;
+  dialog.showModal();
+  restartIdleTimer();
+}
+
+function showTrainingDetails(item) {
+  const { icon, color } = lookOf(item);
+  const kind = {
+    activity: t.completed,
+    workout: isMissed(item, dayKey(new Date(), timeZone())) ? t.missed : t.plannedWorkout,
+    note: t.note,
+    race: t.race(item.priority),
+  }[item.kind];
+  const plan = item.plan && [item.plan.seconds && duration(item.plan.seconds), item.plan.load && `${t.load} ${Math.round(item.plan.load)}`].filter(Boolean).join(' · ');
+  const facts = [
+    [t.duration, item.seconds && duration(item.seconds)],
+    [t.distance, item.meters && km(item.meters)],
+    [t.load, item.load && Math.round(item.load)],
+    [t.avgHr, item.hr && `${Math.round(item.hr)} bpm`],
+    [t.intensity, item.intensity && `${Math.round(item.intensity)}%`],
+    [t.plan, plan],
+  ].filter(([, value]) => value);
+  const description = item.description || item.plan?.description;
+  const dialog = $('event-details');
+  dialog.innerHTML = `<div class="event-body" style="--c: ${color}">
+    <div class="event-head">
+      <div class="event-title">${escapeHtml(itemName(item) || kind)}</div>
+      <button class="event-close">${t.close}</button>
+    </div>
+    <div class="event-when">${dayDate(item.day)}${item.kind === 'activity' ? ` · ${item.time}` : ''}</div>
+    <div class="tr-kind">${lineIcon(icon)}${escapeHtml([sportName(item.sport), kind].filter(Boolean).join(' · '))}</div>
+    ${facts.length ? `<dl class="tr-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
+    ${description ? `<div class="event-description">${escapeHtml(description)}</div>` : ''}
+  </div>`;
+  if (!dialog.open) dialog.showModal();
+  restartIdleTimer();
+}
+
 // Reload when a new version is deployed, so a push to GitHub shows up on the frame by itself.
 let loadedVersion;
 async function checkVersion() {
@@ -532,6 +740,7 @@ setInterval(() => {
   renderClock();
   if (!night && inNightHours() && Date.now() - lastTouch >= NIGHT_IDLE_MS) setNight(true);
   if (accounts.length && zonedToday() !== renderedFor) renderCalendar();
+  if (intervals && zonedToday() !== trainingRenderedFor) renderTraining();
 }, 1000);
 refreshWeather();
 checkVersion();
@@ -540,11 +749,13 @@ setInterval(checkVersion, VERSION_EVERY_MS);
 document.addEventListener('click', refreshWeather);
 
 if (accounts.length) {
-  $('view-toggle').addEventListener('click', () => {
-    prefs.view = prefs.view === 'calendar' ? 'weather' : 'calendar';
+  $('view-toggle').addEventListener('click', (e) => {
+    const pill = e.target.closest('[data-view]');
+    if (!pill) return;
+    prefs.view = pill.dataset.view;
     store(PREFS_KEY, prefs);
     showView();
-    renderCalendar();
+    VIEWS.find((v) => v.id === prefs.view).render();
   });
   const choose = (id, attr, pref) =>
     $(id).addEventListener('click', (e) => {
@@ -592,4 +803,31 @@ if (accounts.length) {
   showView();
   renderCalendar();
   refreshCalendar();
+}
+
+if (intervals) {
+  $('tr-nav').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-step]');
+    if (!button) return;
+    const step = Number(button.dataset.step);
+    trainingOffset = step ? trainingOffset + step : 0;
+    renderTraining();
+  });
+  let navTimer;
+  document.addEventListener('click', () => {
+    clearTimeout(navTimer);
+    if (trainingOffset) navTimer = setTimeout(() => ((trainingOffset = 0), renderTraining()), NAV_IDLE_MS);
+  });
+  $('tr-weeks').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-item]');
+    const more = e.target.closest('.cal-more');
+    if (card) showTrainingDetails(trainingShown[card.dataset.item]);
+    else if (more) showTrainingDay(more.closest('[data-day]').dataset.day);
+  });
+  $('event-details').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-item]');
+    if (card) showTrainingDetails(trainingDay[card.dataset.item]);
+  });
+  renderTraining();
+  refreshTraining();
 }

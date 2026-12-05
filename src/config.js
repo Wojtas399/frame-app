@@ -38,11 +38,14 @@ export const config = {
 
 export const t = STRINGS[config.locale.split('-')[0]] ?? STRINGS.en;
 
+// `<athlete id>:<API key>` of an Intervals.icu account, or null. It adds the training page and a calendar account.
+export const intervals = params.get('intervals');
+
 // `url` names the source, so a cached feed is dropped when it changes. `fetch` loads a window of it as calendar feed events.
 export const accounts = [
   { id: 'private', label: t.private, color: '#7cc4ff', url: params.get('cal-private'), fetch: fetchFeed },
   { id: 'business', label: t.business, color: '#ffad5a', url: params.get('cal-business'), fetch: fetchFeed },
-  { id: 'training', label: t.training, color: '#5ee08a', url: params.get('intervals'), fetch: fetchTraining },
+  { id: 'training', label: t.training, color: '#5ee08a', url: intervals, fetch: fetchTraining },
 ]
   .filter((a) => a.url)
   .map(({ fetch, ...a }) => ({ ...a, fetch: (win) => fetch(a.url, win) }));
