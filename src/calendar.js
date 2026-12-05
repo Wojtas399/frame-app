@@ -67,7 +67,7 @@ export function plainText(html) {
 export const daysAhead = (today, n) => Array.from({ length: n }, (_, i) => addDays(today, i));
 
 const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
-const mondayOf = (key) => addDays(key, -((new Date(`${key}T00:00Z`).getUTCDay() + 6) % 7));
+export const mondayOf = (key) => addDays(key, -((new Date(`${key}T00:00Z`).getUTCDay() + 6) % 7));
 
 // The whole weeks, Monday first, that hold today's month.
 export function monthDays(today) {
