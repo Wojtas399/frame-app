@@ -39,7 +39,8 @@ const WEATHER_EVERY_MS = 15 * 60 * 1000;
 const RETRY_MS = 60 * 1000;
 const VERSION_EVERY_MS = 5 * 60 * 1000;
 const CACHE_KEY = 'weather-v1';
-const CALENDAR_EVERY_MS = 10 * 60 * 1000;
+// Calendar feeds and training data are fetched again after this long.
+const REFRESH_MS = 10 * 60 * 1000;
 const FEEDS_KEY = 'calendar-v1';
 const PREFS_KEY = 'calendar-view-v1';
 const TRAINING_KEY = 'training-v1';
@@ -211,9 +212,8 @@ const feeds = loadFeeds();
 const prefs = loadPrefs();
 // How many spans the calendar is moved from today. Not saved, so a reload shows today.
 let offset = 0;
-// The fetched feeds, which cover every span around today, then the other date ranges fetched on demand, by `from/days`.
-const home = { events: feeds };
-const ranges = new Map();
+// The fetched feeds, which cover every span around today. Other date ranges come from `calendarRange`.
+const home = { data: feeds };
 let homeStatus = ['', false];
 
 function loadFeeds() {
@@ -269,24 +269,35 @@ const zonedToday = () => `${timeZone()} ${dayKey(new Date(), timeZone())}`;
 let renderedFor;
 let shown = [];
 
-function rangeOf(win) {
-  if (covers(feedWindow(dayKey(new Date(), timeZone())), win)) return home;
-  const key = `${win.from}/${win.days}`;
-  const range = ranges.get(key) ?? {};
-  if (!range.pending && !(Date.now() - range.at < (range.failed ? RETRY_MS : CALENDAR_EVERY_MS))) loadRange(key, win, range);
-  return ranges.get(key);
+// Date ranges away from today, fetched when shown and kept by `from/days` as `{ at, failed, pending, data }`, then
+// fetched again after REFRESH_MS, or RETRY_MS once failed. `load(win, old data)` resolves to `{ failed, data }`.
+function rangeCache(load, render) {
+  const ranges = new Map();
+  return (win) => {
+    const key = `${win.from}/${win.days}`;
+    const range = ranges.get(key) ?? {};
+    if (!range.pending && !(Date.now() - range.at < (range.failed ? RETRY_MS : REFRESH_MS))) {
+      ranges.set(key, { ...range, pending: true });
+      load(win, range.data).then((loaded) => {
+        ranges.set(key, { at: Date.now(), ...loaded });
+        render();
+      });
+    }
+    return ranges.get(key);
+  };
 }
 
-async function loadRange(key, win, old) {
-  ranges.set(key, { ...old, events: old.events ?? {}, pending: true });
+// A range's data is `{ <account id>: { events } }`, so an account that fails keeps its last events.
+const calendarRange = rangeCache(async (win, old = {}) => {
   const results = await Promise.allSettled(accounts.map((a) => a.fetch(win)));
   results.forEach((r, i) => r.status === 'rejected' && console.error(`${accounts[i].label} calendar:`, r.reason));
-  const events = Object.fromEntries(
-    accounts.map((a, i) => [a.id, results[i].status === 'fulfilled' ? { events: results[i].value } : old.events?.[a.id]]).filter(([, feed]) => feed),
+  const data = Object.fromEntries(
+    accounts.map((a, i) => [a.id, results[i].status === 'fulfilled' ? { events: results[i].value } : old[a.id]]).filter(([, feed]) => feed),
   );
-  ranges.set(key, { at: Date.now(), failed: results.some((r) => r.status === 'rejected'), events });
-  renderCalendar();
-}
+  return { failed: results.some((r) => r.status === 'rejected'), data };
+}, renderCalendar);
+
+const rangeOf = (win) => (covers(feedWindow(dayKey(new Date(), timeZone())), win) ? home : calendarRange(win));
 
 function rangeStatus(range) {
   if (!range.at) return [t.loading, false];
@@ -303,7 +314,7 @@ function renderCalendar() {
   const anchor = span.shift(today, offset);
   const range = rangeOf(windowOf(span.days(anchor)));
   shown = selectEvents(
-    accounts.flatMap((a) => (range.events[a.id] ? calEvents(range.events[a.id].events, a.id, timeZone()) : [])),
+    accounts.flatMap((a) => (range.data?.[a.id] ? calEvents(range.data[a.id].events, a.id, timeZone()) : [])),
     prefs.selected,
   );
   $('cal-date').textContent = offset ? span.title(anchor) : longDate(new Date());
@@ -480,7 +491,7 @@ async function refreshCalendar() {
   const range = feedWindow(dayKey(new Date(), timeZone()));
   const results = await Promise.allSettled(accounts.map((a) => a.fetch(range)));
   const failed = accounts.filter((a, i) => results[i].status === 'rejected');
-  setTimeout(refreshCalendar, failed.length ? RETRY_MS : CALENDAR_EVERY_MS);
+  setTimeout(refreshCalendar, failed.length ? RETRY_MS : REFRESH_MS);
   results.forEach((r, i) => {
     const a = accounts[i];
     if (r.status === 'fulfilled') feeds[a.id] = { url: a.url, at: Date.now(), events: r.value };
@@ -492,11 +503,9 @@ async function refreshCalendar() {
 }
 
 // Training page: 4 weeks of Intervals.icu workouts, notes and races, Monday first, each week ending in its totals.
-// `trainingHome` is the last good fetch of the weeks around today, also cached. Other weeks are fetched when shown
-// and kept in `trainingRanges` by their first day.
+// `trainingHome` is the last good fetch of the weeks around today, also cached. Other weeks come from `trainingRange`.
 let trainingHome = loadTraining();
 let trainingHomeStatus = ['', false];
-const trainingRanges = new Map();
 // How many weeks the page is moved from today. Not saved, so a reload shows today.
 let trainingOffset = 0;
 let trainingRenderedFor;
@@ -520,7 +529,7 @@ async function refreshTraining() {
     trainingHome = { at: Date.now(), model: parseTraining(data) };
     store(TRAINING_KEY, { url: intervals, at: trainingHome.at, data });
     trainingHomeStatus = [t.updated(hm()), false];
-    setTimeout(refreshTraining, CALENDAR_EVERY_MS);
+    setTimeout(refreshTraining, REFRESH_MS);
   } catch (err) {
     console.error('Training:', err);
     trainingHomeStatus = [trainingHome ? `${t.offline} · ${t.showing(hm(new Date(trainingHome.at)))}` : t.waitingTraining, true];
@@ -529,22 +538,14 @@ async function refreshTraining() {
   renderTraining();
 }
 
-function trainingRange(win) {
-  const range = trainingRanges.get(win.from) ?? {};
-  if (!range.pending && !(Date.now() - range.at < (range.failed ? RETRY_MS : CALENDAR_EVERY_MS))) loadTrainingRange(win, range);
-  return trainingRanges.get(win.from);
-}
-
-async function loadTrainingRange(win, old) {
-  trainingRanges.set(win.from, { ...old, pending: true });
+const trainingRange = rangeCache(async (win, old) => {
   try {
-    trainingRanges.set(win.from, { at: Date.now(), model: parseTraining(await fetchTrainingData(intervals, win)) });
+    return { data: parseTraining(await fetchTrainingData(intervals, win)) };
   } catch (err) {
     console.error('Training:', err);
-    trainingRanges.set(win.from, { model: old.model, at: Date.now(), failed: true });
+    return { failed: true, data: old };
   }
-  renderTraining();
-}
+}, renderTraining);
 
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 const km = (meters) => `${new Intl.NumberFormat(config.locale, { maximumFractionDigits: meters < 10000 ? 1 : 0 }).format(meters / 1000)} km`;
@@ -601,7 +602,7 @@ function renderTraining() {
   const weeks = trainingWeeks(today, trainingOffset);
   const range = trainingOffset ? trainingRange(windowOf(weeks.flat())) : null;
   // Weeks still loading show what the fetch around today has of them.
-  const model = range?.model ?? trainingHome?.model ?? NO_TRAINING;
+  const model = range?.data ?? trainingHome?.model ?? NO_TRAINING;
   const dayLabel = (key) => (key === weeks[0][0] || key.endsWith('-01') ? utcFmt({ day: 'numeric', month: 'short' }).format(noon(key)) : Number(key.slice(8)));
   trainingShown = [];
   $('tr-fitness').innerHTML = fitnessHtml(trainingHome?.model ?? model, today);
