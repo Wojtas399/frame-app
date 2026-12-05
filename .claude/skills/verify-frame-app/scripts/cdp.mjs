@@ -13,7 +13,7 @@
 //   screenshot <file>            PNG of the 1280x800 viewport, saved under evidence/
 //   offline on|off               emulate the frame losing / regaining the network
 //   block <url-pattern>          fail requests matching the pattern (e.g. '*api.open-meteo.com*')
-//   fulfil <url-pattern> <file>  answer intervals.icu requests matching the pattern with a fixtures/ file
+//   fulfil <url-pattern> <file>  answer requests to the host intervals.icu matching the pattern with a fixtures/ file
 //   sleep <ms>
 //
 // Every request to api.open-meteo.com, intervals.icu, version.json and a calendar feed (an Apps Script URL or a
@@ -93,7 +93,7 @@ const CORS = [
 listeners.push(async ({ method, params }) => {
   if (method !== 'Fetch.requestPaused') return;
   const { requestId, request } = params;
-  const rule = rules.find((r) => r.re.test(request.url));
+  const rule = new URL(request.url).hostname === 'intervals.icu' && rules.find((r) => r.re.test(request.url));
   if (!rule) return send('Fetch.continueRequest', { requestId });
   if (request.method === 'OPTIONS') return send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: CORS });
   appendFileSync(out('network.log'), `${stamp()} FULFIL ${request.url} <- ${rule.file}\n`);
@@ -165,7 +165,6 @@ const commands = {
     await send('Network.setBlockedURLs', { urls: [pattern] });
   },
   async fulfil(pattern, file) {
-    if (!/intervals\.icu/.test(pattern)) throw new Error('fulfil only stands in for intervals.icu');
     rules.push({ pattern, re: globRe(pattern), file: isAbsolute(file) ? file : join(FIXTURES, file) });
     readFileSync(rules.at(-1).file);
     await send('Fetch.enable', { patterns: rules.map((r) => ({ urlPattern: r.pattern, requestStage: 'Request' })) });

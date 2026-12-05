@@ -55,7 +55,7 @@ Commands run in order over one CDP session:
 | `screenshot <file>` | 1280x800 PNG |
 | `offline on\|off` | emulate the frame losing Wi-Fi |
 | `block <pattern>` | fail matching requests, e.g. `'*api.open-meteo.com*'` |
-| `fulfil <pattern> <file>` | answer intervals.icu requests matching the pattern with a file from `fixtures/` (status 200, JSON, CORS). It stands in for the user's private Intervals.icu account and refuses any other host |
+| `fulfil <pattern> <file>` | answer requests matching the pattern with a file from `fixtures/` (status 200, JSON, CORS), only when their host is `intervals.icu`. It stands in for the user's private Intervals.icu account, and a match on any other host goes through untouched |
 | `sleep <ms>` | fixed pause (only when proving a timer) |
 
 `offline`, `block` and `fulfil` last only for that one invocation, so chain them with the steps that need them. Relative file paths land in `$RUN/evidence/`.

@@ -53,7 +53,8 @@ T="[document.getElementById('tr-date').textContent, document.getElementById('tr-
 
 - The fixtures are dated when `make.mjs` runs. Run it again after midnight in Warsaw. The weeks a fixture lands in depend on the weekday, so the week column's numbers change from day to day. Today's header (`55`, `66`, `−11 Optimal`) does not.
 - `fulfil` lasts only for its invocation. A refresh the page makes later (the 60 s retry, the 10 min refresh, a week move) reaches the real intervals.icu with the fake key, gets `401`, and turns the status to `Offline · showing HH:MM data`. Chain `fulfil` with the steps that read the status.
-- `fulfil` refuses any pattern that is not on intervals.icu. Open-Meteo and the calendar feeds stay real or come from static fixture files.
+- `fulfil` answers only requests whose host is `intervals.icu`, and lets a match on any other host through untouched. Open-Meteo and the calendar feeds stay real or come from static fixture files.
+- A page left on `intervals=i1%3Atest` keeps calling the real intervals.icu with the fake key, every 60 s after the `401`. Run the steps above in order, so the run ends on **No param**, whose page has no `intervals`, and run `cleanup.sh` right after.
 - The fixtures ignore `oldest` and `newest`, so a moved range shows every fixture item that falls on its days.
 - The `+N more` count depends on the font and the viewport.
 - The calendar also fetches `events` for its Training account, so the first `FULFIL` line can be the calendar's, with the calendar's window.
