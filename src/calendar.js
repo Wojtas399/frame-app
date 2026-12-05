@@ -51,6 +51,8 @@ export function calEvents(feed, account, timeZone) {
   });
 }
 
+export const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 // Google Calendar descriptions are HTML. Keep their line breaks, drop the markup.
 export function plainText(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -67,7 +69,7 @@ export function plainText(html) {
 export const daysAhead = (today, n) => Array.from({ length: n }, (_, i) => addDays(today, i));
 
 const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
-const mondayOf = (key) => addDays(key, -((new Date(`${key}T00:00Z`).getUTCDay() + 6) % 7));
+export const mondayOf = (key) => addDays(key, -((new Date(`${key}T00:00Z`).getUTCDay() + 6) % 7));
 
 // The whole weeks, Monday first, that hold today's month.
 export function monthDays(today) {

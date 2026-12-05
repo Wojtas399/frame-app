@@ -1,6 +1,6 @@
 # frame-app
 
-A clock, weather, and calendar dashboard for a 10.1" 1280×800 photo frame (Wozinsky WRC-32, Android 6,
+A clock, weather, calendar, and training dashboard for a 10.1" 1280×800 photo frame (Wozinsky WRC-32, Android 6,
 WebView 107) running the [Home HQ kiosk](https://github.com/wesbos/photo-frame-dashboard/tree/main/dashboard/kiosk).
 
 Weather comes from [Open-Meteo](https://open-meteo.com/), which needs no API key. The clock
@@ -105,7 +105,8 @@ To change a colour, change it in Google Calendar. The frame picks it up at the n
 deployed before this change sends no colours, and the frame shows its events in the account colour
 until you deploy a new version.
 
-Tap **Calendar** in the top-left corner to switch to the calendar, and **Weather** to switch back.
+Tap **Calendar** in the top-left corner to switch to the calendar, and **Weather** to switch back. With the `intervals`
+param, a **Training** pill sits next to them.
 Tap **Month**, **Week**, or **Day** at the top to see this month's grid, the 7 days from today, or today's
 hours. With both accounts set, a selector next to it shows **Private**, **Business**, or **All**. The frame
 remembers the view, the span, and the selection. It fetches the calendars every 10 minutes and keeps showing the
@@ -116,9 +117,24 @@ also closes by itself after a minute.
 
 ## Training
 
-With the `intervals` param, the calendar has a third account, Training, with the planned workouts and notes from
-[Intervals.icu](https://intervals.icu). A workout shows its planned duration first, then its name. A tap shows the
-duration, the training load and the coach's description. Notes such as rest days and nutrition are a darker green.
+With the `intervals` param, a **Training** pill in the top-left corner opens a page laid out like the
+[Intervals.icu](https://intervals.icu) calendar. It shows last week, this week and the next two, Monday first:
+
+- Completed activities are filled cards and planned workouts dashed ones, each with its sport's icon and colour, the
+  duration, the distance and the training load. An activity that completed a planned workout or race has a green check, and
+  a planned workout that was missed is faded. Notes are yellow and races have a flag.
+- The column on the right totals each week's duration, distance and load, done and planned, and shows Fitness,
+  Fatigue and Form at the end of the week.
+- The top right shows today's Fitness, Fatigue and Form, with Form's zone (Transition, Fresh, Grey zone, Optimal or
+  High risk) in its colour, as Intervals.icu does.
+
+Tap a card to see its details, or **+N more** to see a full day. Tap `‹`, **Today**, or `›` to move a week. After two
+minutes without a tap, the page comes back to this week. It fetches every 10 minutes and keeps showing the last data
+when it is offline.
+
+The calendar also has a third account, Training, with the planned workouts and notes. A workout shows its planned
+duration first, then its name. A tap shows the duration, the training load and the coach's description. Notes such as
+rest days and nutrition are a darker green.
 
 The param is `<athlete id>:<API key>`. Both are in Intervals.icu under **Settings** > **Developer Settings**, and the
 athlete ID starts with `i`. URL-encode it with `node -p 'encodeURIComponent(process.argv[1])' 'i123456:<API key>'`.

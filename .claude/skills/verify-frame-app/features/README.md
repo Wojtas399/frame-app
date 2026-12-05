@@ -37,5 +37,6 @@ Each feature file has an H1 and a one-paragraph description, then four H2s in or
 - [Night mode](./night-mode.md): the Night pill, the dim time-only screen, the 22:00–06:00 auto dim after 2 idle minutes, and tap to wake.
 - [Auto-update](./auto-update.md): the page reloads itself when a new build is deployed (preview mode only).
 - [Calendar](./calendar.md): the view pill, the Month, Week and Day switcher, the Private, Business and All selector, the month grid, 7 day columns, the day timeline, and the calendar's offline and failure statuses.
+- [Training](./training.md): the Training pill, 4 Intervals.icu weeks with activity, workout, note and race cards, the week totals and fitness, Fitness, Fatigue and Form in the header, card details, week navigation, and the offline cache.
 
 Not drivable by this skill: the on-frame debug loop (`npm run frame`) needs the physical frame on USB and Wi-Fi.
