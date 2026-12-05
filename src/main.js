@@ -689,6 +689,22 @@ function showTrainingDetails(item) {
   restartIdleTimer();
 }
 
+// `‹`, Today and `›` in `nav` move a page one span back, to today, or forward, and two minutes with no tap bring it
+// back to today. `get` and `set` read and change the page's offset from today, and `set` renders it.
+function wireNav(nav, get, set) {
+  let timer;
+  $(nav).addEventListener('click', (e) => {
+    const button = e.target.closest('[data-step]');
+    if (!button) return;
+    const step = Number(button.dataset.step);
+    set(step ? get() + step : 0);
+  });
+  document.addEventListener('click', () => {
+    clearTimeout(timer);
+    if (get()) timer = setTimeout(() => set(0), NAV_IDLE_MS);
+  });
+}
+
 // Reload when a new version is deployed, so a push to GitHub shows up on the frame by itself.
 let loadedVersion;
 async function checkVersion() {
@@ -796,18 +812,7 @@ if (accounts.length) {
     });
   choose('cal-accounts', 'account', 'selected');
   choose('cal-spans', 'span', 'span');
-  $('cal-nav').addEventListener('click', (e) => {
-    const button = e.target.closest('[data-step]');
-    if (!button) return;
-    const step = Number(button.dataset.step);
-    offset = step ? offset + step : 0;
-    renderCalendar();
-  });
-  let navTimer;
-  document.addEventListener('click', () => {
-    clearTimeout(navTimer);
-    if (offset) navTimer = setTimeout(() => ((offset = 0), renderCalendar()), NAV_IDLE_MS);
-  });
+  wireNav('cal-nav', () => offset, (n) => ((offset = n), renderCalendar()));
   // A month cell is too small to aim at one event, so a tap anywhere in it opens the day.
   $('cal-days').addEventListener('click', (e) => {
     const cell = e.target.closest('[data-day]');
@@ -819,18 +824,7 @@ if (accounts.length) {
 }
 
 if (intervals) {
-  $('tr-nav').addEventListener('click', (e) => {
-    const button = e.target.closest('[data-step]');
-    if (!button) return;
-    const step = Number(button.dataset.step);
-    trainingOffset = step ? trainingOffset + step : 0;
-    renderTraining();
-  });
-  let navTimer;
-  document.addEventListener('click', () => {
-    clearTimeout(navTimer);
-    if (trainingOffset) navTimer = setTimeout(() => ((trainingOffset = 0), renderTraining()), NAV_IDLE_MS);
-  });
+  wireNav('tr-nav', () => trainingOffset, (n) => ((trainingOffset = n), renderTraining()));
   $('tr-weeks').addEventListener('click', (e) => {
     const more = e.target.closest('.cal-more');
     if (more) showTrainingDay(more.closest('[data-day]').dataset.day);
