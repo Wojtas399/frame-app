@@ -60,7 +60,7 @@ const isLocal = (v) => isStr(v) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v);
 const isDay = (v) => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 // The fields the training page reads from each API list, and the check each must pass. Activities synced from Strava
-// come back as stubs with only an id, a type and a start, so everything but those is optional.
+// come back as stubs with only an id, a start and `source: "STRAVA"`, so everything but the id and start is optional.
 const SHAPES = {
   events: {
     id: isNum,
@@ -86,6 +86,7 @@ const SHAPES = {
     icu_intensity: maybe(isNum),
     description: maybe(isStr),
     paired_event_id: maybe(isNum),
+    source: maybe(isStr),
   },
   wellness: { id: isDay, ctl: maybe(isNum), atl: maybe(isNum) },
 };
@@ -123,13 +124,14 @@ const item = (r) => ({
   hr: r.average_heartrate ?? null,
   intensity: r.icu_intensity ?? null,
   description: r.description ?? '',
+  source: r.source ?? null,
 });
 
 const byStart = (a, b) => (a.start_date_local < b.start_date_local ? -1 : a.start_date_local > b.start_date_local ? 1 : 0);
 
 // Training: { days: Map<'YYYY-MM-DD', { activities: Item[], planned: Item[] }>, fitness: Map<'YYYY-MM-DD', { ctl, atl }> }
 // Item: { kind: 'activity'|'workout'|'note'|'race', id, day, time ('HH:MM'), sport, name, seconds, meters, load, hr, intensity,
-//   description (plain text), priority: 'A'|'B'|'C' for a race, plan: the paired workout Item for an activity, or null }
+//   description (plain text), source ('STRAVA' for a Strava stub), priority: 'A'|'B'|'C' for a race, plan: the paired workout Item for an activity, or null }
 // A workout that an activity completed shows only as that activity's plan. Throws when `data` is malformed.
 export function parseTraining(data) {
   for (const [list, shape] of Object.entries(SHAPES)) {

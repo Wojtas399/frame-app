@@ -110,7 +110,8 @@ const events = [
 const sweetSpot = events[1];
 const activities = [
   activity('i1001', -12, '07:30', 'Ride', 'Endurance ride', 120, 62.4, 95, { average_heartrate: 132, icu_intensity: 68 }),
-  { id: '1600000001', start_date_local: local(-11, '06:45'), type: 'Run' },
+  // A Strava activity as the API returns it: a stub with no type, name or numbers.
+  { id: '1600000001', icu_athlete_id: 'i1', start_date_local: local(-11, '06:45'), source: 'STRAVA', _note: 'STRAVA activities are not available via the API' },
   activity('i1002', -10, '18:10', 'Run', 'Easy run', 46, 8.2, 41, { average_heartrate: 141, icu_intensity: 72, paired_event_id: events[0].id }),
   activity('i1003', -9, '19:00', 'WeightTraining', 'Strength A', 50, 0, 30),
   activity('i1004', -8, '06:30', 'VirtualRide', 'Zwift - Sweet spot 3x12', 76, 38.1, 88, { average_heartrate: 148, icu_intensity: 86 }),

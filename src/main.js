@@ -550,7 +550,8 @@ async function loadTrainingRange(win, old) {
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 const km = (meters) => `${new Intl.NumberFormat(config.locale, { maximumFractionDigits: meters < 10000 ? 1 : 0 }).format(meters / 1000)} km`;
 const sportName = (type) => t.sports[type] ?? type?.replace(/(?<=[a-z])(?=[A-Z])/g, ' ') ?? '';
-const itemName = (item) => item.name ?? sportName(item.sport);
+// The API hides a Strava activity's name and type, so its stub has neither.
+const itemName = (item) => item.name ?? (item.sport ? sportName(item.sport) : item.source === 'STRAVA' ? t.stravaActivity : '');
 // Notes and races look the same whatever their sport.
 const KIND_LOOKS = { note: { icon: 'note', color: '#e5c07b' }, race: { icon: 'race', color: '#ff7a90' } };
 const lookOf = (item) => KIND_LOOKS[item.kind] ?? { icon: sportOf(item.sport), color: SPORT_COLORS[sportOf(item.sport)] };
