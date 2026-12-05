@@ -500,9 +500,8 @@ const trainingRanges = new Map();
 // How many weeks the page is moved from today. Not saved, so a reload shows today.
 let trainingOffset = 0;
 let trainingRenderedFor;
-// The items rendered in the grid and in the day dialog. A card's `data-item` is its index in one of them.
+// The items rendered in the grid. A card's `data-item` is its index here, in the grid and in a day's list.
 let trainingShown = [];
-let trainingDay = [];
 
 function loadTraining() {
   const saved = load(TRAINING_KEY);
@@ -626,22 +625,34 @@ function renderTraining() {
     ]),
   ].join('');
   fitCells(grid);
+  const list = $('event-details').querySelector('.tr-day-list');
+  if ($('event-details').open && list) fillTrainingDay(list.dataset.day);
 }
 
 // A day with more than its cell fits, as a list of cards.
-function showTrainingDay(key) {
+function fillTrainingDay(key) {
   const today = dayKey(new Date(), timeZone());
-  trainingDay = trainingShown.filter((item) => item.day === key);
-  const dialog = $('event-details');
-  dialog.innerHTML = `<div class="event-body tr-day-list" style="--c: var(--accent)">
+  $('event-details').innerHTML = `<div class="event-body tr-day-list" data-day="${key}" style="--c: var(--accent)">
     <div class="event-head">
       <div class="event-title">${dayDate(key)}</div>
       <button class="event-close">${t.close}</button>
     </div>
-    ${trainingDay.map((item, i) => cardHtml(item, i, today)).join('')}
+    ${trainingShown.map((item, i) => (item.day === key ? cardHtml(item, i, today) : '')).join('')}
   </div>`;
-  dialog.showModal();
+}
+
+function showTrainingDay(key) {
+  fillTrainingDay(key);
+  $('event-details').showModal();
   restartIdleTimer();
+}
+
+// A tap on a calendar event or a training card opens its details, in a page or in a dialog.
+function openTapped(e) {
+  const event = e.target.closest('[data-event]');
+  const card = e.target.closest('[data-item]');
+  if (event) showDetails(shown[event.dataset.event]);
+  else if (card) showTrainingDetails(trainingShown[card.dataset.item]);
 }
 
 function showTrainingDetails(item) {
@@ -749,7 +760,18 @@ setInterval(checkVersion, VERSION_EVERY_MS);
 // Tap anywhere to refresh the weather now.
 document.addEventListener('click', refreshWeather);
 
-if (accounts.length) {
+for (const dialog of [$('day-preview'), $('event-details')]) {
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog || e.target.closest('.event-close')) dialog.close();
+    else openTapped(e);
+    restartIdleTimer();
+  });
+  // Scrolling a long description counts as reading, so it restarts the auto-close.
+  dialog.addEventListener('scroll', restartIdleTimer, true);
+  dialog.addEventListener('close', () => document.querySelector('dialog[open]') || clearTimeout(idleTimer));
+}
+
+if (VIEWS.length > 1) {
   $('view-toggle').addEventListener('click', (e) => {
     const pill = e.target.closest('[data-view]');
     if (!pill) return;
@@ -758,6 +780,10 @@ if (accounts.length) {
     showView();
     VIEWS.find((v) => v.id === prefs.view).render();
   });
+  showView();
+}
+
+if (accounts.length) {
   const choose = (id, attr, pref) =>
     $(id).addEventListener('click', (e) => {
       const option = e.target.closest(`[data-${attr}]`);
@@ -782,26 +808,11 @@ if (accounts.length) {
     if (offset) navTimer = setTimeout(() => ((offset = 0), renderCalendar()), NAV_IDLE_MS);
   });
   // A month cell is too small to aim at one event, so a tap anywhere in it opens the day.
-  const openEvent = (e) => {
-    const chip = e.target.closest('[data-event]');
-    if (chip) showDetails(shown[chip.dataset.event]);
-  };
   $('cal-days').addEventListener('click', (e) => {
     const cell = e.target.closest('[data-day]');
     if (cell) showDayPreview(cell.dataset.day);
-    else openEvent(e);
+    else openTapped(e);
   });
-  for (const dialog of [$('day-preview'), $('event-details')]) {
-    dialog.addEventListener('click', (e) => {
-      if (e.target === dialog || e.target.closest('.event-close')) dialog.close();
-      else if (dialog.id === 'day-preview') openEvent(e);
-      restartIdleTimer();
-    });
-    // Scrolling a long description counts as reading, so it restarts the auto-close.
-    dialog.addEventListener('scroll', restartIdleTimer, true);
-    dialog.addEventListener('close', () => document.querySelector('dialog[open]') || clearTimeout(idleTimer));
-  }
-  showView();
   renderCalendar();
   refreshCalendar();
 }
@@ -820,14 +831,9 @@ if (intervals) {
     if (trainingOffset) navTimer = setTimeout(() => ((trainingOffset = 0), renderTraining()), NAV_IDLE_MS);
   });
   $('tr-weeks').addEventListener('click', (e) => {
-    const card = e.target.closest('[data-item]');
     const more = e.target.closest('.cal-more');
-    if (card) showTrainingDetails(trainingShown[card.dataset.item]);
-    else if (more) showTrainingDay(more.closest('[data-day]').dataset.day);
-  });
-  $('event-details').addEventListener('click', (e) => {
-    const card = e.target.closest('[data-item]');
-    if (card) showTrainingDetails(trainingDay[card.dataset.item]);
+    if (more) showTrainingDay(more.closest('[data-day]').dataset.day);
+    else openTapped(e);
   });
   renderTraining();
   refreshTraining();
