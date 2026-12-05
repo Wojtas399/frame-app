@@ -1,11 +1,11 @@
 ---
 name: verify-frame-app
-description: Launch and drive the frame-app clock, weather and calendar dashboard (a single-page web app for a 1280x800 photo frame) in an isolated headless Chrome, and capture screenshots, page text, and network and console logs as proof. Use it to confirm a change to the clock, weather panels, calendar view, URL settings, tap-to-refresh, offline fallback or auto-update works in the real app, not just in a build.
+description: Launch and drive the frame-app clock, weather, calendar and training dashboard (a single-page web app for a 1280x800 photo frame) in an isolated headless Chrome, and capture screenshots, page text, and network and console logs as proof. Use it to confirm a change to the clock, weather panels, calendar view, training page, URL settings, tap-to-refresh, offline fallback or auto-update works in the real app, not just in a build.
 ---
 
 # Verify frame-app
 
-frame-app is one page (`index.html` + `src/`) that shows a clock, current weather, 8 hourly and 5 daily forecasts from Open-Meteo (live, no API key). With `cal-` URL params it also has a calendar view with a month, week (7 days) or day span, fed by fixture files in `fixtures/` here. Its user inputs are a tap anywhere (refreshes the weather), the **Night** pill, the place name (opens a location search), the calendar's view pill, span switcher and account selector, and URL query params. The real target is a WebView 107 kiosk on an Android photo frame. This skill drives desktop Chrome at the same 1280x800 viewport instead. Reaching the physical frame needs `npm run frame` with the frame on USB (adb), which agents cannot assume. Say so when a change depends on WebView 107 behaviour.
+frame-app is one page (`index.html` + `src/`) that shows a clock, current weather, 8 hourly and 5 daily forecasts from Open-Meteo (live, no API key). With `cal-` URL params it also has a calendar view with a month, week (7 days) or day span, fed by fixture files in `fixtures/` here. With an `intervals` param it also has a training page of 4 weeks from the Intervals.icu API, which `cdp.mjs fulfil` answers from fixture files. Its user inputs are a tap anywhere (refreshes the weather), the **Night** pill, the place name (opens a location search), the view pills, the calendar's span switcher and account selector, the `‹ Today ›` navigation, and URL query params. The real target is a WebView 107 kiosk on an Android photo frame. This skill drives desktop Chrome at the same 1280x800 viewport instead. Reaching the physical frame needs `npm run frame` with the frame on USB (adb), which agents cannot assume. Say so when a change depends on WebView 107 behaviour.
 
 All helpers live in `.claude/skills/verify-frame-app/scripts/`. Run them from the repo root:
 
@@ -55,9 +55,10 @@ Commands run in order over one CDP session:
 | `screenshot <file>` | 1280x800 PNG |
 | `offline on\|off` | emulate the frame losing Wi-Fi |
 | `block <pattern>` | fail matching requests, e.g. `'*api.open-meteo.com*'` |
+| `fulfil <pattern> <file>` | answer intervals.icu requests matching the pattern with a file from `fixtures/` (status 200, JSON, CORS). It stands in for the user's private Intervals.icu account and refuses any other host |
 | `sleep <ms>` | fixed pause (only when proving a timer) |
 
-`offline` and `block` last only for that one invocation, so chain them with the steps that need them. Relative file paths land in `$RUN/evidence/`.
+`offline`, `block` and `fulfil` last only for that one invocation, so chain them with the steps that need them. Relative file paths land in `$RUN/evidence/`.
 
 Stable handles (ids from `index.html` and classes `src/main.js` renders):
 
@@ -71,9 +72,9 @@ Stable handles (ids from `index.html` and classes `src/main.js` renders):
 - localStorage key `weather-v1`: the cached Open-Meteo response
 - `#night-button`: the **Night** pill (`Noc` in Polish), always shown, right of `#view-toggle` in `.corner`. A tap sets `data-night` on `body`
 - `#night`: the full-screen night overlay, shown only while `body` has `data-night`. `#night-time` inside it holds `HH:MM`. A tap on it removes `data-night`
-- `#view-toggle`: the pill that swaps views. It reads `Calendar` or `Weather`, and it is hidden without a `cal-` or `intervals` param. `document.body.dataset.view` is `weather` or `calendar`, and unset without one
+- `#view-toggle`: the view pills, one `.view-pill[data-view=weather|calendar|training]` per page other than the shown one. With only `cal-` params it holds one pill, `Calendar` or `Weather`, so `tap '#view-toggle'` swaps the two. It is hidden without a `cal-` or `intervals` param. `document.body.dataset.view` is `weather`, `calendar` or `training`, and unset without one
 - `#cal-spans .cal-span[data-span=month|week|day]`: the span switcher. The chosen one has class `on`, and `#cal-days` has `data-span` set to it
-- `#cal-accounts .cal-option[data-account=private|business|training|all]`: the selector (only with two or more of `cal-private`, `cal-business`, `intervals`). The selected one has class `on`. `training` comes from the live Intervals.icu API and needs the user's `intervals=<athlete id>:<API key>` param, which no fixture stands in for
+- `#cal-accounts .cal-option[data-account=private|business|training|all]`: the selector (only with two or more of `cal-private`, `cal-business`, `intervals`). The selected one has class `on`. `training` comes from the Intervals.icu API, which `fulfil` answers from fixtures
 - `#cal-date`, `#cal-time`: the calendar header
 - Week span, `#cal-days .cal-day` (7 of them, starting today): `.cal-day-name`, then `.cal-events` holding `.cal-chip` (all-day), `.cal-event` with `.cal-event-time` (timed), or `.cal-free`. Each event's `style` sets `--c` to its calendar colour, or its account colour when the feed has none
 - Month span: 7 `.cal-weekday` headers, then `.cal-cell` per day (`.dim` for past days and days outside the month, `.today` for today) holding `.cal-cell-num` and `.cal-cell-events` with `.cal-chip`, `.cal-event` and a last `.cal-more` (`+N more`)
@@ -81,6 +82,9 @@ Stable handles (ids from `index.html` and classes `src/main.js` renders):
 - Every event element in every span has `data-event`, and a tap on it opens `#event-details`
 - `#cal-status`: `Updated HH:MM`, `Offline · showing HH:MM data`, `<Account> calendar failed[ · showing HH:MM data]` or `Waiting for calendar…`. It has class `error` when not updated
 - localStorage keys `calendar-v1` (the last good feed per account) and `calendar-view-v1` (`{ view, selected, span }`)
+- Training page: `#tr-fitness` with 3 `.tr-fit` (Fitness, Fatigue, Form and its zone), `#tr-date`, `#tr-time`, `#tr-nav` with `[data-step=-1|0|1]` (**Today** is `.off` on today's weeks), and `#tr-weeks`: 8 `.tr-weekday` headers, then per week 7 `.tr-day[data-day=YYYY-MM-DD]` (`.today`) holding `.tr-day-num` and `.cal-cell-events` with `.tr-card.activity|workout|note|race` (`.missed`, `[data-item]`, `style` sets `--c` to the sport colour) and a last `.cal-more`, then a `.tr-week` with `.tr-totals` and `.tr-week-fit`. A tap on a card opens `#event-details` with `.tr-kind` and `.tr-facts`
+- `#tr-status`: `Updated HH:MM`, `Offline · showing HH:MM data`, `Waiting for training…`, `Loading…` or `Could not load these dates`. It has class `error` when not updated
+- localStorage key `training-v1`: `{ url, at, data }`, the last good Intervals.icu fetch of today's 4 weeks
 
 Example (tap to refresh, then the frame loses Wi-Fi):
 
@@ -99,7 +103,7 @@ The feature map in [`features/README.md`](features/README.md) has the recipe for
 Everything goes to `$RUN/evidence/`, which survives cleanup:
 
 - your screenshots and `text` dumps, in a subfolder per feature
-- `network.log`: every Open-Meteo, `version.json` and calendar feed request, its status, and any failure (`net::ERR_INTERNET_DISCONNECTED`, `blockedReason`). Appended automatically
+- `network.log`: every Open-Meteo, intervals.icu, `version.json` and calendar feed request, its status, any failure (`net::ERR_INTERNET_DISCONNECTED`, `blockedReason`), and a `FULFIL <url> <- <file>` line for each request `fulfil` answered. Appended automatically
 - `console.log`: console messages and uncaught page errors. Appended automatically
 
 Proof standards:
@@ -109,6 +113,7 @@ Proof standards:
 - Check side effects next to the pixels. A refresh must add an Open-Meteo `REQ`/`RESP` pair. A cache claim must show `weather-v1` in localStorage (`eval "localStorage.getItem('weather-v1') !== null"`).
 - Weather is live. Assert structure and consistency (8 hours, 5 days, a status that matches what happened), not specific temperatures.
 - `offline` and `block` stand in for the frame's Wi-Fi dropping, which is a real production boundary. Don't intercept Open-Meteo to inject fake forecasts. If a journey needs specific weather (snow, storms), say it can't be forced live and report it unproven.
+- `fulfil` exists only because the user's Intervals.icu account and its API key are private. Report training evidence as fixture-backed, and say the live account is unproven.
 - Check `console.log` for `EXCEPTION` lines. In dev, `[vite] connecting…` lines and a `TypeError: Failed to fetch` while offline are expected.
 
 ## Cleanup

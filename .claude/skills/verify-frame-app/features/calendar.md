@@ -5,7 +5,7 @@ With a `cal-private` or `cal-business` URL param, a pill in the top-left corner 
 ## Sub-features
 
 - `cal-absent`: no `cal-` param gives no pill, no calendar, and no feed request, even when the saved view is `calendar`.
-- `cal-toggle`: the pill reads `Calendar` on the dashboard and `Weather` on the calendar, and a tap swaps the views.
+- `cal-toggle`: with only `cal-` params, the pill reads `Calendar` on the dashboard and `Weather` on the calendar, and a tap swaps the views. An `intervals` param adds a `Training` pill next to it ([Training](./training.md)).
 - `cal-select`: **Private**, **Business**, and **All** each show only their events. The selected option is filled with its colour.
 - `cal-single`: with one param, the calendar has no selector.
 - `cal-persist`: the view, the selection and the span survive a reload (localStorage `calendar-view-v1`).

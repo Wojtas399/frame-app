@@ -13,13 +13,17 @@
 //   screenshot <file>            PNG of the 1280x800 viewport, saved under evidence/
 //   offline on|off               emulate the frame losing / regaining the network
 //   block <url-pattern>          fail requests matching the pattern (e.g. '*api.open-meteo.com*')
+//   fulfil <url-pattern> <file>  answer intervals.icu requests matching the pattern with a fixtures/ file
 //   sleep <ms>
 //
-// Every request to api.open-meteo.com, version.json and a calendar feed (an Apps Script URL or a
+// Every request to api.open-meteo.com, intervals.icu, version.json and a calendar feed (an Apps Script URL or a
 // fixtures/ file) is appended to evidence/network.log, and console messages and page errors to
 // evidence/console.log.
 import { readFileSync, appendFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../fixtures');
 
 const [run, ...rest] = process.argv.slice(2);
 if (!run || !rest.length) {
@@ -65,7 +69,7 @@ const stamp = () => new Date().toISOString();
 
 const secret = (url) => /script\.google|googleusercontent/.test(url);
 const logged = (url) => (secret(url) ? `${new URL(url).origin}/… (feed URL hidden)` : url);
-const watched = (url) => /api\.open-meteo\.com|version\.json|script\.google|googleusercontent|\/fixtures\//.test(url);
+const watched = (url) => /api\.open-meteo\.com|intervals\.icu|version\.json|script\.google|googleusercontent|\/fixtures\//.test(url);
 listeners.push(({ method, params }) => {
   if (method === 'Network.requestWillBeSent' && watched(params.request.url))
     appendFileSync(out('network.log'), `${stamp()} REQ  ${params.requestId} ${logged(params.request.url)}\n`);
@@ -77,6 +81,28 @@ listeners.push(({ method, params }) => {
     appendFileSync(out('console.log'), `${stamp()} ${params.type} ${params.args.map((a) => a.value ?? a.description ?? '').join(' ')}\n`);
   if (method === 'Runtime.exceptionThrown')
     appendFileSync(out('console.log'), `${stamp()} EXCEPTION ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}\n`);
+});
+
+// `fulfil` rules. The user's Intervals.icu account is private, so fixtures stand in for it. Nothing else is faked.
+const rules = [];
+const globRe = (pattern) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
+const CORS = [
+  { name: 'Access-Control-Allow-Origin', value: '*' },
+  { name: 'Access-Control-Allow-Headers', value: 'Authorization' },
+];
+listeners.push(async ({ method, params }) => {
+  if (method !== 'Fetch.requestPaused') return;
+  const { requestId, request } = params;
+  const rule = rules.find((r) => r.re.test(request.url));
+  if (!rule) return send('Fetch.continueRequest', { requestId });
+  if (request.method === 'OPTIONS') return send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: CORS });
+  appendFileSync(out('network.log'), `${stamp()} FULFIL ${request.url} <- ${rule.file}\n`);
+  await send('Fetch.fulfillRequest', {
+    requestId,
+    responseCode: 200,
+    responseHeaders: [...CORS, { name: 'Content-Type', value: 'application/json' }],
+    body: readFileSync(rule.file).toString('base64'),
+  });
 });
 
 await send('Page.enable');
@@ -137,6 +163,12 @@ const commands = {
   },
   async block(pattern) {
     await send('Network.setBlockedURLs', { urls: [pattern] });
+  },
+  async fulfil(pattern, file) {
+    if (!/intervals\.icu/.test(pattern)) throw new Error('fulfil only stands in for intervals.icu');
+    rules.push({ pattern, re: globRe(pattern), file: isAbsolute(file) ? file : join(FIXTURES, file) });
+    readFileSync(rules.at(-1).file);
+    await send('Fetch.enable', { patterns: rules.map((r) => ({ urlPattern: r.pattern, requestStage: 'Request' })) });
   },
   async sleep(ms) {
     await new Promise((r) => setTimeout(r, Number(ms)));
