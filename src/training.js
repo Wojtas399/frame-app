@@ -41,8 +41,9 @@ function feedEvent({ category, name, start_date_local, end_date_local, moving_ti
 const escapeHtml = (s) => s.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function duration(seconds) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.round((seconds % 3600) / 60);
+  const minutes = Math.round(seconds / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
   return h ? `${h}h${m ? ` ${m}min` : ''}` : `${m}min`;
 }
 
