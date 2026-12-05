@@ -23,6 +23,7 @@ import {
   dayKey,
   dayLayout,
   daysAhead,
+  escapeHtml,
   eventsOnDay,
   feedWindow,
   isFeed,
@@ -236,7 +237,6 @@ function showView() {
     .join('');
 }
 
-const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const dayName = (key, today) =>
   key === today ? t.today : key === addDays(today, 1) ? t.tomorrow : utcFmt({ weekday: 'short', day: 'numeric' }).format(noon(key));
 

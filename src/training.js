@@ -1,4 +1,4 @@
-import { addDays, daysAhead, isFeed, mondayOf } from './calendar.js';
+import { addDays, daysAhead, escapeHtml, isFeed, mondayOf } from './calendar.js';
 
 // `intervals` is `<athlete id>:<API key>` from intervals.icu Settings > Developer Settings, e.g. `i123456:abc…`.
 async function request(intervals, path, { from, days }) {
@@ -37,8 +37,6 @@ function feedEvent({ category, name, start_date_local, end_date_local, moving_ti
     description: escapeHtml([facts, description].filter(Boolean).join('\n\n')),
   };
 }
-
-const escapeHtml = (s) => s.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function duration(seconds) {
   const minutes = Math.round(seconds / 60);
@@ -191,7 +189,7 @@ const FORM_ZONES = [
   { id: 'optimal', min: -30, color: '#5ec47a' },
   { id: 'highRisk', min: -Infinity, color: '#f0625a' },
 ];
-export const formZone = (form) => FORM_ZONES.find((z) => form >= z.min);
+const formZone = (form) => FORM_ZONES.find((z) => form >= z.min);
 
 // Fitness (CTL), fatigue (ATL) and form (CTL − ATL) on `day`, from the latest wellness record on or before it.
 export function fitnessOn(fitness, day) {

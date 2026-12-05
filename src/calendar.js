@@ -51,6 +51,8 @@ export function calEvents(feed, account, timeZone) {
   });
 }
 
+export const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 // Google Calendar descriptions are HTML. Keep their line breaks, drop the markup.
 export function plainText(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
